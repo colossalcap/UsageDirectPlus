@@ -1,1 +1,0 @@
-Warns against using a system usage stats API

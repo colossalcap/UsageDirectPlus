@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/menu_charts"
+        android:icon="@drawable/ic_chart"
+        android:title="@string/menu_charts"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/menu_color"
+        android:icon="@drawable/ic_colors"
+        android:title="@string/menu_color"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/menu_reload"
+        android:icon="@drawable/ic_reload"
+        android:title="@string/menu_reload"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/menu_restore_hidden"
+        android:title="@string/menu_restore_hidden"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/menu_export_database"
+        android:title="@string/menu_export"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/menu_export_settings"
+        android:title="@string/menu_export_settings"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/menu_about"
+        android:title="@string/menu_about"
+        app:showAsAction="never" />
+</menu>

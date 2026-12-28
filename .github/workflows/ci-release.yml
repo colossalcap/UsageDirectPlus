@@ -55,15 +55,15 @@ jobs:
           echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
 
-      - name: Build release APKs
+      - name: Build release APK
         if: steps.tag.outputs.skip != 'true' && env.KEYSTORE_FILE != ''
-        run: ./gradlew :Application:assembleDatabaseRelease :Application:assembleSystemRelease
+        run: ./gradlew :Application:assembleRelease
 
-      - name: Build debug APKs (no signing key)
+      - name: Build debug APK (no signing key)
         if: steps.tag.outputs.skip != 'true' && env.KEYSTORE_FILE == ''
-        run: ./gradlew :Application:assembleDatabaseDebug :Application:assembleSystemDebug
+        run: ./gradlew :Application:assembleDebug
 
-      - name: Rename APKs
+      - name: Rename APK
         if: steps.tag.outputs.skip != 'true'
         id: apks
         run: |
@@ -71,18 +71,8 @@ jobs:
           VERSION="${TAG#v}"
           mkdir -p release-apks
 
-          if [ -n "${KEYSTORE_FILE:-}" ]; then
-            BUILD_TYPE="release"
-          else
-            BUILD_TYPE="debug"
-          fi
-
-          find Application/build/outputs/apk -name "*.apk" -type f | while read apk; do
-            if echo "$apk" | grep -q "database"; then
-              cp "$apk" "release-apks/usageDirectPlus-database-${VERSION}.apk"
-            elif echo "$apk" | grep -q "system"; then
-              cp "$apk" "release-apks/usageDirectPlus-system-${VERSION}.apk"
-            fi
+          find Application/build/outputs/apk -name "*.apk" -type f | head -n 1 | while read apk; do
+            cp "$apk" "release-apks/usageDirectPlus-${VERSION}.apk"
           done
 
           ls -la release-apks/

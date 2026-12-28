@@ -1,7 +1,7 @@
 package godau.fynn.usagedirectplus.wrapper
 
 import com.google.common.truth.Truth.assertThat
-import godau.fynn.usagedirectplus.SimpleUsageStat
+import godau.fynn.usagedirectplus.persistence.SimpleUsageStat
 import org.junit.jupiter.api.Test
 
 class UsageStatsManagerWrapperTest {

@@ -1,12 +1,8 @@
-# PrettyTime loads its translations by class name (org.ocpsoft.prettytime.i18n.Resources_xx)
--keep class org.ocpsoft.prettytime.i18n.** { *; }
-
-# Keep line numbers for readable crash reports from F-Droid builds
+# Keep line numbers for readable crash reports
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# TypedRecyclerView instantiates TypeHandler subclasses (its own and librariesDirect's)
-# by reflection through their no-argument constructor
+# chartDirect's BarView Adapter extends TypedRecyclerView's SimpleRecyclerViewAdapter
 -keep class * extends godau.fynn.typedrecyclerview.TypeHandler {
     <init>();
 }

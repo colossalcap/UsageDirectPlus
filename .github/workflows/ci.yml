@@ -24,14 +24,11 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run database flavor unit tests
-        run: ./gradlew :Application:testDatabaseDebugUnitTest
+      - name: Run unit tests
+        run: ./gradlew :Application:testDebugUnitTest
 
-      - name: Run system flavor unit tests
-        run: ./gradlew :Application:testSystemDebugUnitTest
-
-      - name: Build debug APKs (smoke test)
-        run: ./gradlew :Application:assembleDatabaseDebug :Application:assembleSystemDebug
+      - name: Build debug & release APKs (smoke test)
+        run: ./gradlew :Application:assembleDebug :Application:assembleRelease
 
       - name: Upload test results
         if: always()

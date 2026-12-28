@@ -15,10 +15,8 @@ appcompat = "1.6.1"
 activity-ktx = "1.8.2"
 material = "1.11.0"
 smarttablayout = "2.0.0"
-prettytime = "4.0.5.Final"
 pikolo = "2.0.1"
 typedRecyclerView = "bd4bfaa4ef"
-librariesDirect = "e9a69852ec"
 chartDirect = "2.0"
 junit5 = "5.10.2"
 mockk = "1.13.10"
@@ -34,7 +32,8 @@ androidx-recyclerview = { module = "androidx.recyclerview:recyclerview", version
 androidx-viewpager = { module = "androidx.viewpager:viewpager", version.ref = "viewpager" }
 androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "fragment" }
 androidx-palette = { module = "androidx.palette:palette", version.ref = "palette" }
-androidx-work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
+androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 androidx-documentfile = { module = "androidx.documentfile:documentfile", version.ref = "documentfile" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
@@ -46,10 +45,8 @@ appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat"
 activity-ktx = { module = "androidx.activity:activity-ktx", version.ref = "activity-ktx" }
 material = { module = "com.google.android.material:material", version.ref = "material" }
 smarttablayout = { module = "com.ogaclejapan.smarttablayout:library", version.ref = "smarttablayout" }
-prettytime = { module = "org.ocpsoft.prettytime:prettytime", version.ref = "prettytime" }
 pikolo = { module = "com.github.madrapps:pikolo", version.ref = "pikolo" }
 typedRecyclerView = { module = "org.codeberg.fynngodau:TypedRecyclerView", version.ref = "typedRecyclerView" }
-librariesDirect = { module = "org.codeberg.fynngodau:librariesDirect", version.ref = "librariesDirect" }
 chartDirect = { module = "org.codeberg.fynngodau:chartDirect", version.ref = "chartDirect" }
 junit5-api = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "junit5" }
 junit5-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "junit5" }

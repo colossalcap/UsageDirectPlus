@@ -1,243 +1,150 @@
-/*
- * usageDirect
- * Copyright (C) 2020 Fynn Godau
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
-
 package godau.fynn.usagedirectplus.view.adapter
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.Intent
+import android.content.Context
 import android.graphics.Color
+import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.annotation.ColorInt
-import androidx.annotation.StyleRes
 import androidx.recyclerview.widget.RecyclerView
-import androidx.viewbinding.ViewBinding
-import godau.fynn.typedrecyclerview.SimpleRecyclerViewAdapter
 import godau.fynn.usagedirectplus.BuildConfig
 import godau.fynn.usagedirectplus.R
-import godau.fynn.usagedirectplus.SimpleUsageStat
 import godau.fynn.usagedirectplus.databinding.RowUsageBinding
 import godau.fynn.usagedirectplus.databinding.RowUsageTotalBinding
-import godau.fynn.usagedirectplus.thread.icon.IconThread
-import org.ocpsoft.prettytime.PrettyTime
+import godau.fynn.usagedirectplus.persistence.SimpleUsageStat
+import godau.fynn.usagedirectplus.thread.AppInfoCache
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Date
 
-/**
- * Recycler view adapter for displaying (aggregated) usage stats
- */
-class UsageListAdapter : SimpleRecyclerViewAdapter<SimpleUsageStat, UsageListAdapter.ViewHolder>() {
+class UsageListAdapter(private val context: Context) :
+    RecyclerView.Adapter<UsageListAdapter.ViewHolder>() {
 
     fun interface OnItemClickListener {
         fun onItemClick(stat: SimpleUsageStat)
     }
 
-    private var lastUsedMap: Map<String, Long>? = null
-    private var colorMap: Map<String, Int>? = null
-    private val prettyTime = PrettyTime()
+    private val items = ArrayList<SimpleUsageStat>()
+    private var lastUsedMap: Map<String, Long> = emptyMap()
+    private var colorMap: Map<String, Int> = emptyMap()
     private var onItemClickListener: OnItemClickListener? = null
 
     fun setOnItemClickListener(listener: OnItemClickListener?) {
-        this.onItemClickListener = listener
+        onItemClickListener = listener
     }
 
-    class ViewHolder(binding: ViewBinding) : RecyclerView.ViewHolder(binding.root) {
-        val packageName: TextView
-        val lastTimeUsed: TextView
-        val timeUsed: TextView
+    class ViewHolder(
+        root: View,
+        val packageName: TextView,
+        val lastTimeUsed: TextView,
+        val timeUsed: TextView,
         val appIcon: ImageView
+    ) : RecyclerView.ViewHolder(root)
 
-        init {
-            when (binding) {
-                is RowUsageTotalBinding -> {
-                    packageName = binding.textviewPackageName
-                    lastTimeUsed = binding.textviewLastTimeUsed
-                    timeUsed = binding.textviewTimeUsed
-                    appIcon = binding.appIcon
-                }
-                is RowUsageBinding -> {
-                    packageName = binding.textviewPackageName
-                    lastTimeUsed = binding.textviewLastTimeUsed
-                    timeUsed = binding.textviewTimeUsed
-                    appIcon = binding.appIcon
-                }
-                else -> throw IllegalArgumentException("Unexpected binding type")
-            }
-        }
-    }
+    override fun getItemCount(): Int = items.size
 
-    override fun getItemViewType(position: Int): Int {
-        // 0 for the first, 1 for all other positions
-        return minOf(position, 1)
-    }
+    override fun getItemViewType(position: Int): Int = if (position == 0) 0 else 1
 
-    override fun onCreateViewHolder(viewGroup: ViewGroup, viewType: Int): ViewHolder {
-        if (viewType == 0) {
-            val binding = RowUsageTotalBinding.inflate(LayoutInflater.from(viewGroup.context), viewGroup, false)
-            return ViewHolder(binding)
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return if (viewType == 0) {
+            val b = RowUsageTotalBinding.inflate(inflater, parent, false)
+            ViewHolder(b.root, b.textviewPackageName, b.textviewLastTimeUsed, b.textviewTimeUsed, b.appIcon)
         } else {
-            val binding = RowUsageBinding.inflate(LayoutInflater.from(viewGroup.context), viewGroup, false)
-            val viewHolder = ViewHolder(binding)
-
-            // For performance, only set OnClickListener once
-            viewHolder.appIcon.setOnClickListener {
-                // Launch app that this icon is associated with
-                try {
-                    val packageName = viewHolder.appIcon.tag as String
-                    val intent = context.packageManager.getLaunchIntentForPackage(packageName)
-                    context.startActivity(intent)
-                } catch (e: NullPointerException) {
-                    e.printStackTrace()
+            val b = RowUsageBinding.inflate(inflater, parent, false)
+            val holder = ViewHolder(b.root, b.textviewPackageName, b.textviewLastTimeUsed, b.textviewTimeUsed, b.appIcon)
+            holder.appIcon.setOnClickListener {
+                val pkg = holder.appIcon.tag as? String
+                val launch = pkg?.let { context.packageManager.getLaunchIntentForPackage(it) }
+                if (launch != null) {
+                    context.startActivity(launch)
+                } else {
                     Toast.makeText(context, R.string.launch_unavailable, Toast.LENGTH_SHORT).show()
                 }
             }
-
-            binding.root.setOnClickListener { v1 ->
-                val stat = v1.tag as? SimpleUsageStat
-                if (stat != null && onItemClickListener != null) {
-                    onItemClickListener!!.onItemClick(stat)
-                }
+            b.root.setOnClickListener { v ->
+                (v.tag as? SimpleUsageStat)?.let { onItemClickListener?.onItemClick(it) }
             }
-
-            // Register for context menu
-            (context as Activity).registerForContextMenu(binding.root)
-
-            return viewHolder
+            (context as? Activity)?.registerForContextMenu(b.root)
+            holder
         }
     }
 
-    @SuppressLint("ResourceType") // apparently incorrect annotation of TypedArray.getColor causes lint to complain
-    override fun onBindViewHolder(viewHolder: ViewHolder, usageStat: SimpleUsageStat, position: Int) {
-        val name = IconThread.nameMap[usageStat.applicationId]
-        viewHolder.packageName.text = name ?: usageStat.applicationId
-
-        viewHolder.lastTimeUsed.visibility = View.GONE
+    @SuppressLint("ResourceType")
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        val stat = items[position]
+        holder.packageName.text = AppInfoCache.nameMap[stat.applicationId] ?: stat.applicationId
+        holder.lastTimeUsed.visibility = View.GONE
 
         if (position > 0) {
-            // Set colors (background and text)
-            val array = if (colorMap != null && colorMap!!.containsKey(usageStat.applicationId)) {
-                @ColorInt val backgroundColor = colorMap!![usageStat.applicationId]!!
-
-                viewHolder.itemView.setBackgroundColor(backgroundColor)
-
-                @StyleRes val style = if (Color.luminance(backgroundColor) < 0.4f) {
-                    // System dark theme
+            val bgColor = colorMap[stat.applicationId]
+            val attrs = intArrayOf(android.R.attr.textColorPrimary, android.R.attr.textColorSecondary)
+            val styled = if (bgColor != null) {
+                holder.itemView.setBackgroundColor(bgColor)
+                val style = if (Color.luminance(bgColor) < 0.4f) {
                     android.R.style.Theme_DeviceDefault
                 } else {
-                    // System light theme
                     android.R.style.Theme_DeviceDefault_Light
                 }
-
-                val theme = context.resources.newTheme()
-                theme.applyStyle(style, true)
-
-                theme.obtainStyledAttributes(
-                    intArrayOf(
-                        android.R.attr.textColorPrimary, android.R.attr.textColorSecondary
-                    )
-                )
+                context.resources.newTheme().apply { applyStyle(style, true) }.obtainStyledAttributes(attrs)
             } else {
-                viewHolder.itemView.background = null
-
-                // Current theme (DayNight from API 29 onwards)
-                context.theme.obtainStyledAttributes(
-                    intArrayOf(
-                        android.R.attr.textColorPrimary, android.R.attr.textColorSecondary
-                    )
-                )
+                holder.itemView.background = null
+                context.theme.obtainStyledAttributes(attrs)
             }
-
-            viewHolder.packageName.setTextColor(
-                array.getColor(0, Color.RED)
-            )
-
-            viewHolder.timeUsed.setTextColor(
-                array.getColor(1, Color.RED)
-            )
-            viewHolder.lastTimeUsed.setTextColor(
-                array.getColor(1, Color.RED)
-            )
-
-            array.recycle()
+            holder.packageName.setTextColor(styled.getColor(0, Color.BLACK))
+            val secondary = styled.getColor(1, Color.DKGRAY)
+            holder.timeUsed.setTextColor(secondary)
+            holder.lastTimeUsed.setTextColor(secondary)
+            styled.recycle()
         }
 
-        if (lastUsedMap != null && lastUsedMap!!.containsKey(usageStat.applicationId)) {
-            val lastUsed = lastUsedMap!![usageStat.applicationId]!!
+        val lastUsed = lastUsedMap[stat.applicationId]
+        if (position > 0 && lastUsed != null) {
+            val zone = ZoneId.systemDefault()
+            val day = LocalDate.ofEpochDay(stat.day)
+            val startOfDay = day.atStartOfDay(zone).toInstant()
+            val endOfDay = day.plusDays(1).atStartOfDay(zone).toInstant()
+            val lastInstant = Instant.ofEpochMilli(lastUsed)
 
-            val lastUsedInstant = Instant.ofEpochMilli(lastUsed)
-            val day = LocalDate.ofEpochDay(usageStat.day)
-            val startOfDay = day.atStartOfDay(ZoneId.systemDefault()).toInstant()
-            val endOfDay = day.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant()
-
-            val lastUsedOnSameDay = lastUsedInstant.isAfter(startOfDay) && lastUsedInstant.isBefore(endOfDay)
-
-            if (lastUsedOnSameDay) {
-                viewHolder.lastTimeUsed.visibility = View.VISIBLE
-
-                if (day.isEqual(LocalDate.now())) {
-                    if (usageStat.applicationId == BuildConfig.APPLICATION_ID)
-                        viewHolder.lastTimeUsed.setText(R.string.last_used_now)
-                    else if (lastUsed > 1) {
-                        viewHolder.lastTimeUsed.text = prettyTime.format(Date(lastUsed))
-                    } else {
-                        viewHolder.lastTimeUsed.setText(R.string.not_used)
+            if (lastInstant.isAfter(startOfDay) && lastInstant.isBefore(endOfDay)) {
+                holder.lastTimeUsed.visibility = View.VISIBLE
+                if (day == LocalDate.now(zone)) {
+                    when {
+                        stat.applicationId == BuildConfig.APPLICATION_ID ->
+                            holder.lastTimeUsed.setText(R.string.last_used_now)
+                        lastUsed > 1L ->
+                            holder.lastTimeUsed.text = DateUtils.getRelativeTimeSpanString(
+                                lastUsed, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
+                            )
+                        else -> holder.lastTimeUsed.setText(R.string.not_used)
                     }
                 } else {
-                    viewHolder.lastTimeUsed.setText(R.string.last_used_this_day)
+                    holder.lastTimeUsed.setText(R.string.last_used_this_day)
                 }
-            } else {
-                viewHolder.lastTimeUsed.visibility = View.GONE
             }
-        } else {
-            viewHolder.lastTimeUsed.visibility = View.GONE
         }
 
-        val secondsUsed = usageStat.timeUsed / 1000
-        viewHolder.timeUsed.text = context.getString(
+        val secondsUsed = stat.timeUsed / 1000L
+        holder.timeUsed.text = context.getString(
             R.string.time_used_time_only,
-            secondsUsed / 3600, (secondsUsed / 60) % 60, secondsUsed % 60
+            secondsUsed / 3600L, (secondsUsed / 60L) % 60L, secondsUsed % 60L
         )
-
-        viewHolder.appIcon.setImageDrawable(IconThread.iconMap[usageStat.applicationId])
-
-        viewHolder.appIcon.tag = usageStat.applicationId
-
-        viewHolder.itemView.tag = usageStat
+        holder.appIcon.setImageDrawable(AppInfoCache.iconMap[stat.applicationId])
+        holder.appIcon.tag = stat.applicationId
+        holder.itemView.tag = stat
     }
 
     fun setUsageStatsList(usageStats: List<SimpleUsageStat>?) {
-        content.clear()
+        items.clear()
         if (usageStats != null) {
-            // Calculate total amount
-            var total = 0L
-            for (stat in usageStats) {
-                total += stat.timeUsed
-            }
-            content.add(SimpleUsageStat(0, total, context.getString(R.string.total)))
-
-            content.addAll(usageStats)
+            val total = usageStats.sumOf { it.timeUsed }
+            items.add(SimpleUsageStat(0L, total, context.getString(R.string.total)))
+            items.addAll(usageStats)
         }
         notifyDataSetChanged()
     }

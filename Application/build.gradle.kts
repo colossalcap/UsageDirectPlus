@@ -56,17 +56,6 @@ android {
         }
     }
 
-    flavorDimensions += "source"
-    productFlavors {
-        create("system") {
-            dimension = "source"
-            applicationIdSuffix = ".system"
-        }
-        create("database") {
-            dimension = "source"
-        }
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -78,6 +67,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 
     dependenciesInfo {
@@ -103,7 +93,10 @@ android {
     }
 
     sourceSets {
-        getByName("androidTestDatabase") {
+        getByName("test") {
+            assets.srcDir("$projectDir/schemas")
+        }
+        getByName("androidTest") {
             assets.srcDir("$projectDir/schemas")
         }
     }
@@ -111,6 +104,7 @@ android {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")
 }
 
 dependencies {
@@ -124,14 +118,11 @@ dependencies {
             type = "aar"
         }
     }
-    implementation(libs.prettytime)
     implementation(libs.pikolo)
-
-    implementation(libs.typedRecyclerView)
-    implementation(libs.librariesDirect)
     implementation(libs.chartDirect)
+    runtimeOnly(libs.typedRecyclerView) // Required transitively at runtime by chartDirect's BarView Adapter
 
-    implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.documentfile)
 
     implementation(libs.room.runtime)
@@ -156,6 +147,7 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.room.testing)
+    testImplementation(libs.androidx.work.testing)
 
     // Instrumented tests
     androidTestImplementation(libs.mockk.android)

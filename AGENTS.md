@@ -10,31 +10,31 @@ Every time a new functionality is added or a bug is fixed, a corresponding test 
 
 ### Pre-Commit
 
-All tests must pass before committing. Run `./gradlew :Application:testDatabaseDebugUnitTest` and verify a clean result before creating any commit.
+All tests must pass before committing. Run `./gradlew :Application:testDebugUnitTest` and verify a clean result before creating any commit.
 
 ### Test Structure
 
-- **JVM unit tests** (`src/test/` or `src/testDatabase/`): Use JUnit 5, MockK, and Truth
-- **Instrumented tests** (`src/androidTestDatabase/`): Use JUnit 4 with AndroidX Test, Room testing, and Truth
+- **JVM unit tests** (`Application/src/test/`): Use JUnit 5, MockK, Truth, Robolectric, Room testing, and WorkManager testing
+- **Instrumented tests** (`Application/src/androidTest/`): Use JUnit 4 with AndroidX Test, Room testing, and Truth
 
 ## Build Verification
 
-After tests pass for a new feature or bug fix, build debug APKs to verify the build is not broken:
+After tests pass for a new feature or bug fix, build both debug and release APKs to verify compilation, KSP schema generation, and R8 minification:
 
 ```bash
-./gradlew :Application:assembleDatabaseDebug :Application:assembleSystemDebug
+./gradlew :Application:assembleDebug :Application:assembleRelease
 ```
 
 APK output paths:
-- `Application/build/outputs/apk/database/debug/`
-- `Application/build/outputs/apk/system/debug/`
+- `Application/build/outputs/apk/debug/`
+- `Application/build/outputs/apk/release/`
 
 ## Data Retention
 
 The SQLite history data represented by the exported production database is intended to be stored forever.
 
 - Optimize schema and storage efficiency without introducing retention-based deletion by default
-- Do not add pruning or expiration logic for raw `usageIntervals` or `screenEvents` unless explicitly requested
+- Do not add pruning or expiration logic for raw `usageIntervals`, `screenEvents`, `usageStats`, `lastUsed`, or `colors` unless explicitly requested
 
 ## Commit Convention
 

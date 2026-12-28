@@ -1,6 +1,7 @@
 package godau.fynn.usagedirectplus
 
 import com.google.common.truth.Truth.assertThat
+import godau.fynn.usagedirectplus.persistence.SimpleUsageStat
 import org.junit.jupiter.api.Test
 
 class SimpleUsageStatTest {
