@@ -32,6 +32,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.zip.CRC32
+import java.util.zip.CheckedInputStream
 import java.util.zip.GZIPOutputStream
 
 data class ExportResult(val filename: String, val uri: Uri, val mimeType: String, val bytesWritten: Long = 0L)
@@ -239,21 +241,21 @@ object DatabaseExporter {
 
     @Throws(IOException::class)
     private fun copyPayloadToDocument(context: Context, src: File, target: DocumentFile, mode: String): Long {
-        var total = 0L
-        FileInputStream(src).use { input ->
-            val out = context.contentResolver.openOutputStream(target.uri, mode)
-                ?: throw IOException("Could not open output stream for ${target.uri}")
-            out.use { stream ->
-                val buf = ByteArray(8192)
-                var read: Int
-                while (input.read(buf).also { read = it } != -1) {
-                    stream.write(buf, 0, read)
-                    total += read
-                }
-                stream.flush()
-            }
-        }
+        val written = CRC32()
+        val total = context.contentResolver.openOutputStream(target.uri, mode)?.use { out ->
+            CheckedInputStream(FileInputStream(src), written).use { it.copyTo(out) }
+        } ?: throw IOException("Could not open output stream for ${target.uri}")
         if (total <= 0L) throw IOException("Zero bytes written to ${target.uri}")
+
+        // Read the file back, because older backups may be deleted once this one counts as saved
+        val stored = CRC32()
+        context.contentResolver.openInputStream(target.uri)?.use { input ->
+            CheckedInputStream(input, stored).use {
+                val buffer = ByteArray(8192)
+                while (it.read(buffer) != -1) Unit
+            }
+        } ?: throw IOException("Could not read back ${target.uri}")
+        if (stored.value != written.value) throw IOException("Saved file differs from the snapshot: ${target.uri}")
         return total
     }
 
@@ -289,7 +291,7 @@ object DatabaseExporter {
             nm.notify(
                 ALERT_NOTIFICATION_ID,
                 NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
-                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(title)
                     .setContentText(message)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(message))

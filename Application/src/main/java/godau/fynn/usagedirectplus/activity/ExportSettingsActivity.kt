@@ -1,10 +1,12 @@
 package godau.fynn.usagedirectplus.activity
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -15,6 +17,7 @@ import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationManagerCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import androidx.work.OneTimeWorkRequestBuilder
@@ -22,12 +25,14 @@ import androidx.work.WorkManager
 import godau.fynn.usagedirectplus.R
 import godau.fynn.usagedirectplus.databinding.ActivityExportSettingsBinding
 import godau.fynn.usagedirectplus.persistence.DatabaseExportWorker
+import godau.fynn.usagedirectplus.persistence.DatabaseImporter
 import godau.fynn.usagedirectplus.persistence.HistoryDatabase
 import godau.fynn.usagedirectplus.persistence.UsageSyncWorker
 import godau.fynn.usagedirectplus.wrapper.UsageStatsManagerWrapper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 class ExportSettingsActivity : AppCompatActivity() {
 
@@ -51,6 +56,12 @@ class ExportSettingsActivity : AppCompatActivity() {
             }
         }
 
+    private val pickBackupLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) restore(uri) }
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { refreshHealthCard() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityExportSettingsBinding.inflate(layoutInflater)
@@ -58,6 +69,8 @@ class ExportSettingsActivity : AppCompatActivity() {
         prefs = getSharedPreferences(HistoryDatabase.DATABASE_NAME, MODE_PRIVATE)
         setupHealthCardActions()
         setupExportControls()
+        binding.restoreButton.setOnClickListener { pickBackupLauncher.launch(arrayOf("*/*")) }
+        if (savedInstanceState == null && binding.exportToggle.isChecked) requestNotificationPermission()
     }
 
     override fun onResume() {
@@ -137,6 +150,7 @@ class ExportSettingsActivity : AppCompatActivity() {
                 }
                 prefs.edit().putBoolean(DatabaseExportWorker.PREF_EXPORT_ENABLED, true).apply()
                 setScheduleControlsEnabled(true)
+                requestNotificationPermission()
                 DatabaseExportWorker.schedule(this, INTERVAL_VALUES[binding.exportIntervalSpinner.selectedItemPosition])
             } else {
                 prefs.edit().putBoolean(DatabaseExportWorker.PREF_EXPORT_ENABLED, false).apply()
@@ -165,6 +179,30 @@ class ExportSettingsActivity : AppCompatActivity() {
         }
     }
 
+    /** Without this permission, Android 13 and later silently drop the alerts about failed backups. */
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun restore(uri: Uri) {
+        binding.restoreButton.isEnabled = false
+        lifecycleScope.launch {
+            val message = withContext(Dispatchers.IO) {
+                try {
+                    val days = DatabaseImporter.restore(applicationContext, uri)
+                    resources.getQuantityString(R.plurals.restore_done, days, days)
+                } catch (e: IOException) {
+                    getString(R.string.restore_failed, e.message)
+                }
+            }
+            binding.restoreButton.isEnabled = true
+            Toast.makeText(this@ExportSettingsActivity, message, Toast.LENGTH_LONG).show()
+            refreshHealthCard()
+        }
+    }
+
     private fun setScheduleControlsEnabled(enabled: Boolean) {
         binding.exportIntervalSpinner.isEnabled = enabled
         binding.exportFixedFilenameSwitch.isEnabled = enabled
@@ -186,6 +224,7 @@ class ExportSettingsActivity : AppCompatActivity() {
     private fun refreshHealthCard() {
         val ignoringBattery = (getSystemService(POWER_SERVICE) as? PowerManager)?.isIgnoringBatteryOptimizations(packageName) == true
         val hasUsageAccess = UsageStatsManagerWrapper.isPermissionGranted(this)
+        val hasNotifications = NotificationManagerCompat.from(this).areNotificationsEnabled()
 
         lifecycleScope.launch(Dispatchers.IO) {
             val db = HistoryDatabase.get(this@ExportSettingsActivity)
@@ -203,6 +242,7 @@ class ExportSettingsActivity : AppCompatActivity() {
             val summary = buildString {
                 appendLine("Usage Access: ${if (hasUsageAccess) "Granted" else "MISSING (re-grant!)"}")
                 appendLine("Battery Optimization: ${if (ignoringBattery) "Unrestricted (OK)" else "Restricted (tap below for ColorOS)"}")
+                appendLine("Failure Alerts: ${if (hasNotifications) "On" else "Off (notifications are blocked)"}")
                 appendLine("Stored History: $days days • ${hours}h • $intervals sessions • $screenEvs screen events")
                 appendLine("Last Sync: ${formatTime(syncTime)} ($syncStatus)")
                 append("Last Export: ${formatTime(expTime)} ($expStatus$sizeStr)")

@@ -35,7 +35,7 @@
     <string name="charts_usage_timeline_general">Usage timelines</string>
     <string name="charts_unlock_timeline_general">Unlock timelines</string>
 
-    <string name="widget_today_hour_french" translatable="false">%sh</string>
+    <string name="widget_today_hour_french" translatable="false">%dh</string>
     <string name="widget_today_minute" translatable="false">%d:%02d</string>
     <string name="widget_today_second" translatable="false">%d:%02d:%02d</string>
     <string name="widget_today_name">Time today</string>
@@ -79,6 +79,15 @@
     <string name="export_settings_fixed_filename">Use fixed filename (atomic overwrite)</string>
     <string name="export_settings_remove_old">Remove old exports (keep latest only)</string>
     <string name="export_settings_compress">Compress export (GZIP)</string>
+
+    <string name="restore_title">Restore from a backup</string>
+    <string name="restore_description">Adds the history from an exported file (.sqlite3 or .sqlite3.gz) to this phone. Nothing already recorded here is removed.</string>
+    <string name="restore_button">Choose a backup</string>
+    <string name="restore_failed">Could not restore: %1$s</string>
+    <plurals name="restore_done">
+        <item quantity="one">Restored %1$d day of history</item>
+        <item quantity="other">Restored %1$d days of history</item>
+    </plurals>
 
     <string name="health_card_title">Background &amp; Backup Health</string>
     <string name="health_battery_button">Allow unrestricted battery</string>
