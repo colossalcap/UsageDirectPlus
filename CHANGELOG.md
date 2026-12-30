@@ -92,7 +92,6 @@
 - ignore compiled artifacts
 - commit remaining workspace changes
 - normalize app ids and vacuum after upgrade
-- Add CLAUDE.md project instructions
 - Add CI/CD with versioning, changelog, and APK publishing
 - Add test infrastructure and comprehensive test suite
 - Update README with modernization details

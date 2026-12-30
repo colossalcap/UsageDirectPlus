@@ -233,7 +233,8 @@ class DatabaseExportWorkerStrictTest {
         DatabaseExportWorker.schedule(context, 12L)
         val enqueued = wm.getWorkInfosForUniqueWork(DatabaseExportWorker.WORK_NAME).get()
         assertThat(enqueued).hasSize(1)
-        assertThat(enqueued[0].state).isEqualTo(WorkInfo.State.ENQUEUED)
+        // The first run starts straight away, so it may already be under way
+        assertThat(enqueued[0].state).isIn(listOf(WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING))
 
         DatabaseExportWorker.cancel(context)
         val cancelled = wm.getWorkInfosForUniqueWork(DatabaseExportWorker.WORK_NAME).get()
