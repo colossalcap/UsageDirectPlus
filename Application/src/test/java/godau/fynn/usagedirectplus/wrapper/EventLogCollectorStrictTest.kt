@@ -88,11 +88,11 @@ class EventLogCollectorStrictTest {
                     EventData("com.a", "Main", UsageEvents.Event.ACTIVITY_PAUSED, 4_000L),
                     EventData("com.b", "Main", UsageEvents.Event.ACTIVITY_RESUMED, 5_000L),
                     EventData("com.b", "Main", UsageEvents.Event.ACTIVITY_STOPPED, 9_000L),
-                    EventData("com.c", "Main", UnmatchedCloseEventGuardian.CONTINUE_PREVIOUS_DAY, 10_000L),
-                    EventData("com.c", "Main", UnmatchedCloseEventGuardian.END_OF_DAY, 15_000L)
+                    EventData("com.c", "Main", EventLogWrapper.CONTINUE_PREVIOUS_DAY, 10_000L),
+                    EventData("com.c", "Main", EventLogWrapper.END_OF_DAY, 15_000L)
                 )
             )
-            every { mockUsageStatsManager.queryEvents(0L, 20_000L) } returns events
+            every { mockUsageStatsManager.queryEvents(any(), any()) } returns events
 
             val result = wrapper().getForegroundStatsByTimestamps(0L, 20_000L)
 
@@ -125,7 +125,7 @@ class EventLogCollectorStrictTest {
                     EventData("android", null, UsageEvents.Event.DEVICE_SHUTDOWN, 5_000L)
                 )
             )
-            every { mockUsageStatsManager.queryEvents(0L, 10_000L) } returns events
+            every { mockUsageStatsManager.queryEvents(any(), any()) } returns events
 
             val result = wrapper().getForegroundStatsByTimestamps(0L, 10_000L)
 
@@ -152,7 +152,7 @@ class EventLogCollectorStrictTest {
                 )
             )
             val queryEnd = 200_000L + dayMs
-            every { mockUsageStatsManager.queryEvents(0L, queryEnd) } returns events
+            every { mockUsageStatsManager.queryEvents(any(), any()) } returns events
 
             val result = wrapper().getForegroundStatsByTimestamps(0L, queryEnd)
 
@@ -172,7 +172,7 @@ class EventLogCollectorStrictTest {
                     EventData("com.app", "ActB", UsageEvents.Event.ACTIVITY_PAUSED, 8_000L)
                 )
             )
-            every { mockUsageStatsManager.queryEvents(0L, 10_000L) } returns events
+            every { mockUsageStatsManager.queryEvents(any(), any()) } returns events
 
             val result = wrapper().getForegroundStatsByTimestamps(0L, 10_000L)
 
@@ -192,7 +192,7 @@ class EventLogCollectorStrictTest {
                     EventData("com.a", "Main", UsageEvents.Event.ACTIVITY_STOPPED, 5_100L)
                 )
             )
-            every { mockUsageStatsManager.queryEvents(0L, 10_000L) } returns events
+            every { mockUsageStatsManager.queryEvents(any(), any()) } returns events
 
             val result = wrapper().getForegroundStatsByTimestamps(0L, 10_000L)
 
@@ -208,7 +208,7 @@ class EventLogCollectorStrictTest {
                     EventData("com.a", "Main", UsageEvents.Event.ACTIVITY_PAUSED, 6_000L)
                 )
             )
-            every { mockUsageStatsManager.queryEvents(0L, 10_000L) } returns events
+            every { mockUsageStatsManager.queryEvents(any(), any()) } returns events
 
             val result = wrapper().getForegroundStatsByTimestamps(0L, 10_000L)
 
@@ -231,7 +231,7 @@ class EventLogCollectorStrictTest {
                     EventData("com.c", "Main", UsageEvents.Event.ACTIVITY_PAUSED, 15_000L)
                 )
             )
-            every { mockUsageStatsManager.queryEvents(0L, 20_000L) } returns mainEvents
+            every { mockUsageStatsManager.queryEvents(any(), any()) } returns mainEvents
 
             val result = wrapper().getForegroundStatsByTimestamps(0L, 20_000L)
 
@@ -271,7 +271,7 @@ class EventLogCollectorStrictTest {
                     EventData("com.bg", "Main", UsageEvents.Event.ACTIVITY_RESUMED, 5_000L)
                 )
             )
-            every { mockUsageStatsManager.queryEvents(0L, 12_000L) } returns events
+            every { mockUsageStatsManager.queryEvents(any(), any()) } returns events
 
             val result = wrapper().getForegroundStatsByTimestamps(0L, 12_000L)
 
@@ -290,24 +290,46 @@ class EventLogCollectorStrictTest {
         }
 
         @Test
-        fun `empty event log attributes full window to launchable foreground process`() {
-            fakeNowMs = 10_000L
-            val fgProc = ActivityManager.RunningAppProcessInfo().apply {
-                processName = "com.reader"
-                importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-            }
-            val sysProc = ActivityManager.RunningAppProcessInfo().apply {
-                processName = "com.android.systemui"
-                importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
-            }
-            every { mockActivityManager.runningAppProcesses } returns listOf(fgProc, sysProc)
-            every { mockPackageManager.getLaunchIntentForPackage("com.reader") } returns mockk<Intent>()
-            every { mockPackageManager.getLaunchIntentForPackage("com.android.systemui") } returns null
-            every { mockUsageStatsManager.queryEvents(1_000L, 11_000L) } returns mockUsageEvents(emptyList())
+        fun `sessions open at either edge of the window keep their real times and are clipped on request`() {
+            fakeNowMs = 100_000L
+            fun events() = mockUsageEvents(
+                listOf(
+                    EventData("com.early", "Main", UsageEvents.Event.ACTIVITY_RESUMED, 10_000L),
+                    EventData("com.early", "Main", UsageEvents.Event.ACTIVITY_PAUSED, 25_000L),
+                    EventData("com.late", "Main", UsageEvents.Event.ACTIVITY_RESUMED, 30_000L),
+                    EventData("com.late", "Main", UsageEvents.Event.ACTIVITY_PAUSED, 50_000L),
+                    EventData("com.after", "Main", UsageEvents.Event.ACTIVITY_RESUMED, 60_000L),
+                    EventData("com.after", "Main", UsageEvents.Event.ACTIVITY_PAUSED, 70_000L)
+                )
+            )
 
-            val result = wrapper().getForegroundStatsByTimestamps(1_000L, 11_000L)
+            every { mockUsageStatsManager.queryEvents(any(), any()) } returns events()
+            assertThat(wrapper().getSessions(20_000L, 40_000L)).containsExactly(
+                ComponentForegroundStat(10_000L, 25_000L, "com.early"),
+                ComponentForegroundStat(30_000L, 50_000L, "com.late")
+            ).inOrder()
 
-            assertThat(result).containsExactly(ComponentForegroundStat(1_000L, 10_000L, "com.reader"))
+            every { mockUsageStatsManager.queryEvents(any(), any()) } returns events()
+            assertThat(wrapper().getForegroundStatsByTimestamps(20_000L, 40_000L)).containsExactly(
+                ComponentForegroundStat(20_000L, 25_000L, "com.early"),
+                ComponentForegroundStat(30_000L, 40_000L, "com.late")
+            ).inOrder()
+        }
+
+        @Test
+        fun `overlapping activities of one app are counted once`() {
+            val events = mockUsageEvents(
+                listOf(
+                    EventData("com.app", "ActA", UsageEvents.Event.ACTIVITY_RESUMED, 1_000L),
+                    EventData("com.app", "ActB", UsageEvents.Event.ACTIVITY_RESUMED, 3_000L),
+                    EventData("com.app", "ActB", UsageEvents.Event.ACTIVITY_PAUSED, 4_000L),
+                    EventData("com.app", "ActA", UsageEvents.Event.ACTIVITY_PAUSED, 8_000L)
+                )
+            )
+            every { mockUsageStatsManager.queryEvents(any(), any()) } returns events
+
+            assertThat(wrapper().getForegroundStatsByTimestamps(0L, 10_000L))
+                .containsExactly(ComponentForegroundStat(1_000L, 8_000L, "com.app"))
         }
 
         @Test
@@ -359,91 +381,6 @@ class EventLogCollectorStrictTest {
             assertThat(fallAgg).hasSize(1)
             assertThat(fallAgg[0].day).isEqualTo(fallDay.toEpochDay())
             assertThat(fallAgg[0].timeUsed).isEqualTo(25L * 3_600_000L)
-        }
-    }
-
-    @Nested
-    inner class UnmatchedCloseEventGuardianTests {
-
-        private fun makeEvent(pkg: String?, type: Int, ts: Long): UsageEvents.Event {
-            val ev = mockk<UsageEvents.Event>()
-            every { ev.packageName } returns pkg
-            every { ev.eventType } returns type
-            every { ev.timeStamp } returns ts
-            return ev
-        }
-
-        @Test
-        fun `returns true when package was opened within prior 24h and never closed`() {
-            val queryStart = 200_000_000L
-            val prior = mockUsageEvents(
-                listOf(EventData("com.a", "Main", UsageEvents.Event.ACTIVITY_RESUMED, queryStart - 60_000L))
-            )
-            every {
-                mockUsageStatsManager.queryEvents(
-                    queryStart - UnmatchedCloseEventGuardian.SCAN_INTERVAL_MS,
-                    queryStart
-                )
-            } returns prior
-
-            val guardian = UnmatchedCloseEventGuardian(mockUsageStatsManager)
-            assertThat(guardian.test(makeEvent("com.a", UsageEvents.Event.ACTIVITY_PAUSED, queryStart + 5_000L), queryStart))
-                .isTrue()
-        }
-
-        @Test
-        fun `returns false when prior open was closed by ACTIVITY_PAUSED, ACTIVITY_STOPPED, END_OF_DAY, SHUTDOWN, or STARTUP`() {
-            val queryStart = 200_000_000L
-            val closeTypes = listOf(
-                UsageEvents.Event.ACTIVITY_PAUSED,
-                UsageEvents.Event.ACTIVITY_STOPPED,
-                UnmatchedCloseEventGuardian.END_OF_DAY,
-                UsageEvents.Event.DEVICE_SHUTDOWN,
-                UsageEvents.Event.DEVICE_STARTUP
-            )
-            val guardian = UnmatchedCloseEventGuardian(mockUsageStatsManager)
-
-            for (closeType in closeTypes) {
-                val pkgForClose = if (closeType == UsageEvents.Event.DEVICE_SHUTDOWN || closeType == UsageEvents.Event.DEVICE_STARTUP) "android" else "com.a"
-                val prior = mockUsageEvents(
-                    listOf(
-                        EventData("com.a", "Main", UsageEvents.Event.ACTIVITY_RESUMED, queryStart - 60_000L),
-                        EventData(pkgForClose, "Main", closeType, queryStart - 10_000L)
-                    )
-                )
-                every { mockUsageStatsManager.queryEvents(any(), eq(queryStart)) } returns prior
-                assertThat(guardian.test(makeEvent("com.a", UsageEvents.Event.ACTIVITY_PAUSED, queryStart + 1_000L), queryStart))
-                    .isFalse()
-            }
-        }
-
-        @Test
-        fun `ignores exact-timestamp self event at queryStart boundary and handles CONTINUE_PREVIOUS_DAY`() {
-            val queryStart = 200_000_000L
-            val prior = mockUsageEvents(
-                listOf(
-                    EventData("com.a", "Main", UnmatchedCloseEventGuardian.CONTINUE_PREVIOUS_DAY, queryStart - 30_000L),
-                    // Same timestamp as event being tested -> must NOT cancel itself
-                    EventData("com.a", "Main", UsageEvents.Event.ACTIVITY_PAUSED, queryStart)
-                )
-            )
-            every { mockUsageStatsManager.queryEvents(any(), eq(queryStart)) } returns prior
-
-            val guardian = UnmatchedCloseEventGuardian(mockUsageStatsManager)
-            assertThat(guardian.test(makeEvent("com.a", UsageEvents.Event.ACTIVITY_PAUSED, queryStart), queryStart))
-                .isTrue()
-        }
-
-        @Test
-        fun `returns false gracefully on null manager, null queryEvents, or null packageName`() {
-            assertThat(
-                UnmatchedCloseEventGuardian(null).test(makeEvent("com.a", UsageEvents.Event.ACTIVITY_PAUSED, 10_000L), 5_000L)
-            ).isFalse()
-
-            every { mockUsageStatsManager.queryEvents(any(), any()) } returns null
-            val guardian = UnmatchedCloseEventGuardian(mockUsageStatsManager)
-            assertThat(guardian.test(makeEvent("com.a", UsageEvents.Event.ACTIVITY_PAUSED, 10_000L), 5_000L)).isFalse()
-            assertThat(guardian.test(makeEvent(null, UsageEvents.Event.ACTIVITY_PAUSED, 10_000L), 5_000L)).isFalse()
         }
     }
 

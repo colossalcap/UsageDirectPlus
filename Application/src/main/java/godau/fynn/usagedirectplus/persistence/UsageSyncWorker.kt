@@ -49,7 +49,10 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
         internal const val OVERLAP_LOOKBACK_MS = 5L * 60 * 1000
         internal const val MAX_LOOKBACK_DAYS = 10L
 
+        internal const val SYNC_VERSION = 2
+
         const val PREF_LAST_WRITE = "lastWrite"
+        const val PREF_SYNC_VERSION = "sync_version"
         const val PREF_LAST_SYNC_TIME = "last_sync_time"
         const val PREF_LAST_SYNC_STATUS = "last_sync_status"
 
@@ -67,7 +70,7 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
             eventLogWrapper: EventLogWrapper = EventLogWrapper(context),
             nowMs: Long = System.currentTimeMillis(),
             zone: ZoneId = ZoneId.systemDefault()
-        ): SyncResult {
+        ): SyncResult = synchronized(this) {
             val appContext = context.applicationContext
             val prefs = appContext.getSharedPreferences(HistoryDatabase.DATABASE_NAME, Context.MODE_PRIVATE)
 
@@ -87,7 +90,7 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 return SyncResult.PermissionDenied
             }
 
-            return try {
+            try {
                 val db = HistoryDatabase.get(appContext)
                 val usageStatsDao = db.getUsageStatsDao()
                 val intervalDao = db.getUsageIntervalDao()
@@ -96,50 +99,40 @@ class UsageSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 val minAllowedDay = todayEpochDay - MAX_LOOKBACK_DAYS
                 val minAllowedStartMs = LocalDate.ofEpochDay(minAllowedDay).atStartOfDay(zone).toInstant().toEpochMilli()
 
-                val rawSince = prefs.getLong(PREF_LAST_WRITE, 0L)
-                val effectiveSince = if (rawSince <= 0L) minAllowedStartMs
-                else maxOf(minAllowedStartMs, rawSince - OVERLAP_LOOKBACK_MS).coerceAtMost(nowMs)
-
-                val sinceEpochDay = Instant.ofEpochMilli(effectiveSince).atZone(zone).toLocalDate().toEpochDay()
-                val startDay = maxOf(minAllowedDay, sinceEpochDay)
+                // Up to version 0.9.3, sessions open during a sync were cut short. Re-read the log once to repair recent days.
+                val needsRepair = prefs.getInt(PREF_SYNC_VERSION, 1) < SYNC_VERSION
+                val lastWrite = if (needsRepair) 0L else prefs.getLong(PREF_LAST_WRITE, 0L)
+                val since = maxOf(minAllowedStartMs, lastWrite - OVERLAP_LOOKBACK_MS).coerceAtMost(nowMs)
 
                 val consumer = LastUsedConsumer()
-                var totalIntervals = 0
+                val intervals = eventLogWrapper.getSessions(since, nowMs).map {
+                    consumer.accept(it.packageName, it.endTime)
+                    UsageInterval(it.beginTime, it.endTime, it.packageName)
+                }
+                intervalDao.insertNonOverlapping(intervals)
 
+                // A session may have begun on the day before "since"
+                val firstChange = minOf(since, intervals.minOfOrNull { it.beginTime } ?: since)
+                val startDay = maxOf(minAllowedDay, Instant.ofEpochMilli(firstChange).atZone(zone).toLocalDate().toEpochDay())
                 for (epochDay in startDay..todayEpochDay) {
                     val date = LocalDate.ofEpochDay(epochDay)
                     val dayStart = date.atStartOfDay(zone).toInstant().toEpochMilli()
                     val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                    val queryStart = if (epochDay == sinceEpochDay) maxOf(dayStart, effectiveSince) else dayStart
-                    val queryEnd = minOf(dayEnd, nowMs)
-
-                    if (queryEnd > queryStart) {
-                        val intervals = eventLogWrapper.getForegroundStatsByTimestamps(queryStart, queryEnd)
-                            .mapNotNull { s ->
-                                if (s.endTime > s.beginTime) {
-                                    consumer.accept(s.packageName, s.endTime)
-                                    UsageInterval(s.beginTime, s.endTime, s.packageName)
-                                } else null
-                            }
-                        if (intervals.isNotEmpty()) {
-                            intervalDao.insertNonOverlapping(intervals)
-                            totalIntervals += intervals.size
-                        }
-                    }
                     usageStatsDao.replaceFromIntervals(epochDay, intervalDao.getByTimeRange(dayStart, dayEnd), zone)
                 }
 
-                val screenEvents = captureScreenEvents(appContext, effectiveSince, nowMs)
+                val screenEvents = captureScreenEvents(appContext, since, nowMs)
                 if (screenEvents.isNotEmpty()) db.getScreenEventDao().insert(screenEvents)
                 if (consumer.applicationLastUsedMap.isNotEmpty()) db.getLastUsedDao().insert(consumer.applicationLastUsedMap)
 
                 prefs.edit()
                     .putLong(PREF_LAST_WRITE, nowMs)
+                    .putInt(PREF_SYNC_VERSION, SYNC_VERSION)
                     .putLong(PREF_LAST_SYNC_TIME, nowMs)
                     .putString(PREF_LAST_SYNC_STATUS, "OK")
                     .apply()
 
-                SyncResult.Success(totalIntervals, screenEvents.size)
+                SyncResult.Success(intervals.size, screenEvents.size)
             } catch (t: Throwable) {
                 Log.e(TAG, "Sync failed; preserving lastWrite", t)
                 prefs.edit().putString(PREF_LAST_SYNC_STATUS, "Error: ${t.message ?: t.javaClass.simpleName}").apply()

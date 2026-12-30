@@ -8,6 +8,8 @@ import android.content.Context
 import android.os.Process
 import godau.fynn.usagedirectplus.persistence.ComponentForegroundStat
 import godau.fynn.usagedirectplus.persistence.SimpleUsageStat
+import godau.fynn.usagedirectplus.persistence.UsageInterval
+import godau.fynn.usagedirectplus.persistence.joinOverlapping
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -47,111 +49,77 @@ class LastUsedConsumer : BiConsumer<String, Long> {
     }
 }
 
-class UnmatchedCloseEventGuardian internal constructor(private val usageStatsManager: UsageStatsManager?) {
-    fun test(event: UsageEvents.Event, queryStart: Long): Boolean {
-        val pkg = event.packageName ?: return false
-        val events = usageStatsManager?.queryEvents((queryStart - SCAN_INTERVAL_MS).coerceAtLeast(0L), queryStart) ?: return false
-        val e = UsageEvents.Event()
-        var open = false
-        while (events.hasNextEvent()) {
-            events.getNextEvent(e)
-            when (e.eventType) {
-                UsageEvents.Event.DEVICE_STARTUP, UsageEvents.Event.DEVICE_SHUTDOWN -> open = false
-                else -> if (pkg == e.packageName) when (e.eventType) {
-                    UsageEvents.Event.ACTIVITY_RESUMED, CONTINUE_PREVIOUS_DAY -> open = true
-                    UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED, END_OF_DAY ->
-                        if (e.timeStamp != event.timeStamp) open = false
-                }
-            }
-        }
-        return open
-    }
-
-    companion object {
-        internal const val SCAN_INTERVAL_MS = 24L * 60 * 60 * 1000
-        internal const val END_OF_DAY = 3
-        internal const val CONTINUE_PREVIOUS_DAY = 4
-    }
-}
-
 open class EventLogWrapper(
     context: Context,
     private val clock: () -> Long = System::currentTimeMillis
 ) : UsageStatsManagerWrapper(context) {
 
-    private val guardian = UnmatchedCloseEventGuardian(usageStatsManager)
+    /** Foreground sessions between [start] and [end], cut off at both ends of that window. */
+    open fun getForegroundStatsByTimestamps(start: Long, end: Long): List<ComponentForegroundStat> =
+        getSessions(start, end).map { it.copy(beginTime = maxOf(it.beginTime, start), endTime = minOf(it.endTime, end)) }
 
-    open fun getForegroundStatsByTimestamps(start: Long, end: Long): List<ComponentForegroundStat> {
+    /**
+     * Foreground sessions that overlap the window from [start] to [end], with their real begin and end times.
+     *
+     * An event log query only returns events inside its range, so a session that is open at either edge
+     * would lose its begin or its end. The query is therefore widened by the longest session allowed.
+     */
+    open fun getSessions(start: Long, end: Long): List<ComponentForegroundStat> {
         if (end <= start) return emptyList()
-        var effectiveStart = start
         val now = clock()
+        val queryStart = (start - MAX_SESSION_DURATION_MS).coerceAtLeast(0L)
+        val queryEnd = minOf(end + MAX_SESSION_DURATION_MS, now)
+        if (queryEnd <= queryStart) return emptyList()
 
-        val foregroundProcesses = if (end >= now - 1500L) {
-            (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
-                ?.runningAppProcesses.orEmpty()
-                .filter {
-                    it.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND ||
-                        it.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
-                }
-                .mapNotNull { it.processName }
-        } else emptyList()
-
-        val events = usageStatsManager?.queryEvents(start, end) ?: return emptyList()
-        val moveToForegroundMap = LinkedHashMap<AppClass, Long?>()
-        val stats = ArrayList<ComponentForegroundStat>()
+        val foregroundProcesses = if (end >= now - 1500L) getForegroundProcesses() else emptyList()
+        val events = usageStatsManager?.queryEvents(queryStart, queryEnd) ?: return emptyList()
+        val openSince = LinkedHashMap<AppClass, Long>()
+        val sessions = ArrayList<UsageInterval>()
         val event = UsageEvents.Event()
 
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED, UnmatchedCloseEventGuardian.CONTINUE_PREVIOUS_DAY -> {
-                    val pkg = event.packageName ?: continue
-                    val cls = event.className ?: continue
-                    moveToForegroundMap[AppClass(pkg, cls)] = event.timeStamp
+                UsageEvents.Event.ACTIVITY_RESUMED, CONTINUE_PREVIOUS_DAY -> {
+                    openSince[AppClass(event.packageName ?: continue, event.className ?: continue)] = event.timeStamp
                 }
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED, UnmatchedCloseEventGuardian.END_OF_DAY -> {
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED, END_OF_DAY -> {
                     val pkg = event.packageName ?: continue
-                    val cls = event.className ?: continue
-                    val key = AppClass(pkg, cls)
-                    val beginTime = when {
-                        moveToForegroundMap[key] != null -> moveToForegroundMap[key]!!.also { moveToForegroundMap[key] = null }
-                        moveToForegroundMap.keys.none { it.packageName == pkg } && guardian.test(event, effectiveStart) -> effectiveStart
-                        else -> continue
-                    }
-                    val otherOpenMin = moveToForegroundMap.entries.asSequence()
-                        .filter { it.key.packageName == pkg && it.value != null }.mapNotNull { it.value }.minOrNull()
-                    addIfValid(stats, beginTime, minOf(otherOpenMin ?: event.timeStamp, end), pkg)
+                    val begin = openSince.remove(AppClass(pkg, event.className ?: continue)) ?: continue
+                    // Another activity of the same app may already have taken over
+                    val takenOverAt = openSince.filter { it.key.packageName == pkg && it.value > begin }.values.minOrNull()
+                    addIfValid(sessions, begin, takenOverAt ?: event.timeStamp, pkg)
                 }
                 UsageEvents.Event.DEVICE_SHUTDOWN -> {
-                    val shutdownTs = minOf(event.timeStamp, end)
-                    val closed = HashSet<String>()
-                    for ((key, beginTime) in moveToForegroundMap.entries.filter { it.value != null }.toList()) {
-                        if (beginTime == null || !closed.add(key.packageName)) continue
-                        addIfValid(stats, beginTime, shutdownTs, key.packageName)
-                        moveToForegroundMap.keys.filter { it.packageName == key.packageName }.forEach { moveToForegroundMap[it] = null }
-                    }
+                    openSince.entries.groupBy({ it.key.packageName }, { it.value })
+                        .forEach { (pkg, begins) -> addIfValid(sessions, begins.min(), event.timeStamp, pkg) }
+                    openSince.clear()
                 }
-                UsageEvents.Event.DEVICE_STARTUP -> {
-                    moveToForegroundMap.keys.forEach { moveToForegroundMap[it] = null }
-                    effectiveStart = event.timeStamp
-                }
+                // Anything still open was cut off by the restart at an unknown time
+                UsageEvents.Event.DEVICE_STARTUP -> openSince.clear()
             }
         }
 
-        val cappedEnd = minOf(now, end)
-        for ((key, beginTime) in moveToForegroundMap) {
-            if (beginTime != null && foregroundProcesses.any { processMatchesPackage(it, key.packageName) }) {
-                addIfValid(stats, beginTime, cappedEnd, key.packageName)
-            }
-        }
-        if (moveToForegroundMap.isEmpty()) {
-            val pm = context.packageManager
-            for (proc in foregroundProcesses) {
-                if (pm.getLaunchIntentForPackage(proc) != null) addIfValid(stats, effectiveStart, cappedEnd, proc)
-            }
-        }
-        return stats
+        // An app that is still open has no close event yet. Android only reveals this app's own processes.
+        openSince.entries.groupBy({ it.key.packageName }, { it.value })
+            .filterKeys { pkg -> foregroundProcesses.any { processMatchesPackage(it, pkg) } }
+            .forEach { (pkg, begins) -> addIfValid(sessions, begins.max(), minOf(now, end), pkg) }
+
+        return sessions.groupBy { it.applicationId }.values
+            .flatMap(::joinOverlapping)
+            .filter { it.beginTime < end && it.endTime > start }
+            .sortedBy { it.beginTime }
+            .map { ComponentForegroundStat(it.beginTime, it.endTime, it.applicationId) }
     }
+
+    private fun getForegroundProcesses(): List<String> =
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
+            ?.runningAppProcesses.orEmpty()
+            .filter {
+                it.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND ||
+                    it.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+            }
+            .mapNotNull { it.processName }
 
     fun getForegroundStatsByRelativeDay(offset: Int, zone: ZoneId = ZoneId.systemDefault()): List<ComponentForegroundStat> =
         getForegroundStatsByDay(LocalDate.now(zone).minusDays(offset.toLong()).toEpochDay(), zone)
@@ -162,11 +130,6 @@ open class EventLogWrapper(
             date.atStartOfDay(zone).toInstant().toEpochMilli(),
             date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         )
-    }
-
-    fun getForegroundStatsByPartialDay(start: Long, zone: ZoneId = ZoneId.systemDefault()): List<ComponentForegroundStat> {
-        val end = Instant.ofEpochMilli(start).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        return getForegroundStatsByTimestamps(start, end)
     }
 
     fun aggregateForegroundStats(
@@ -199,11 +162,15 @@ open class EventLogWrapper(
     companion object {
         internal const val MAX_SESSION_DURATION_MS = 24L * 60 * 60 * 1000
 
+        // Hidden constants of UsageEvents.Event
+        internal const val END_OF_DAY = 3
+        internal const val CONTINUE_PREVIOUS_DAY = 4
+
         internal fun processMatchesPackage(processName: String, packageName: String): Boolean =
             processName == packageName || processName.startsWith("$packageName:")
 
-        private fun addIfValid(target: MutableList<ComponentForegroundStat>, begin: Long, end: Long, pkg: String) {
-            if (end - begin in 1..MAX_SESSION_DURATION_MS) target.add(ComponentForegroundStat(begin, end, pkg))
+        private fun addIfValid(target: MutableList<UsageInterval>, begin: Long, end: Long, pkg: String) {
+            if (end - begin in 1..MAX_SESSION_DURATION_MS) target.add(UsageInterval(begin, end, pkg))
         }
     }
 }

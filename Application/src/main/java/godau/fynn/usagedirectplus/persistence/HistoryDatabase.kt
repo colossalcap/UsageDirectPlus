@@ -165,8 +165,12 @@ abstract class HistoryDatabase : RoomDatabase() {
             db.execSQL("INSERT OR IGNORE INTO `screenEvents_new` (`timestamp`, `eventType`) SELECT `timestamp`, `eventType` FROM `screenEvents`")
             db.execSQL("DROP TABLE `screenEvents`")
             db.execSQL("ALTER TABLE `screenEvents_new` RENAME TO `screenEvents`")
-            db.execSQL("DROP TABLE IF EXISTS `browserTabSessions`")
-            db.execSQL("DROP TABLE IF EXISTS `hostnames`")
+            // No longer recorded. Tables that still hold earlier history stay in the file, and so in every export.
+            val hasBrowserHistory = db.query("SELECT 1 FROM `browserTabSessions` LIMIT 1").use { it.moveToFirst() }
+            if (!hasBrowserHistory) {
+                db.execSQL("DROP TABLE `browserTabSessions`")
+                db.execSQL("DROP TABLE `hostnames`")
+            }
         }
 
         internal val ALL_MIGRATIONS = arrayOf(

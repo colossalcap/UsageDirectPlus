@@ -64,6 +64,18 @@ data class LastUsedStat(val applicationId: String, val lastUsed: Long)
 
 data class UsageInterval(val beginTime: Long, val endTime: Long, val applicationId: String)
 
+/** Joins intervals of one app that overlap. Intervals that only touch stay separate. */
+internal fun joinOverlapping(intervals: Collection<UsageInterval>): List<UsageInterval> {
+    val joined = ArrayList<UsageInterval>(intervals.size)
+    for (interval in intervals.sortedBy { it.beginTime }) {
+        val last = joined.lastOrNull()
+        if (last != null && interval.beginTime < last.endTime) {
+            joined[joined.lastIndex] = last.copy(endTime = maxOf(last.endTime, interval.endTime))
+        } else joined.add(interval)
+    }
+    return joined
+}
+
 data class ComponentForegroundStat(val beginTime: Long, val endTime: Long, val packageName: String) {
     fun asClockPieSegment(zone: ZoneId = ZoneId.systemDefault()): ClockPieSegment {
         val b = Instant.ofEpochMilli(beginTime).atZone(zone).toLocalTime()

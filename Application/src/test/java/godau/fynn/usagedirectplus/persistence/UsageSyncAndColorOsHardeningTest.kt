@@ -122,7 +122,7 @@ class UsageSyncAndColorOsHardeningTest {
 
         val queriedRanges = mutableListOf<Pair<Long, Long>>()
         val wrapper = mockk<EventLogWrapper>()
-        every { wrapper.getForegroundStatsByTimestamps(any(), any()) } answers {
+        every { wrapper.getSessions(any(), any()) } answers {
             val s = firstArg<Long>()
             val e = secondArg<Long>()
             queriedRanges += s to e
@@ -132,11 +132,7 @@ class UsageSyncAndColorOsHardeningTest {
         val result = UsageSyncWorker.sync(context, wrapper, nowMs = nowMs, zone = utc)
 
         assertThat(result).isInstanceOf(SyncResult.Success::class.java)
-        assertThat(queriedRanges).isNotEmpty()
-        assertThat(queriedRanges.first().first).isEqualTo(expectedMinStart)
-        assertThat(queriedRanges.last().second).isEqualTo(nowMs)
-        // 11 day windows: [today-10 .. today]
-        assertThat(queriedRanges).hasSize(11)
+        assertThat(queriedRanges).containsExactly(expectedMinStart to nowMs)
         assertThat(prefs().getLong(UsageSyncWorker.PREF_LAST_WRITE, 0L)).isEqualTo(nowMs)
     }
 
@@ -160,7 +156,7 @@ class UsageSyncAndColorOsHardeningTest {
         prefs().edit().putLong(UsageSyncWorker.PREF_LAST_WRITE, day1Noon).commit()
 
         val wrapper = mockk<EventLogWrapper>()
-        every { wrapper.getForegroundStatsByTimestamps(any(), any()) } answers {
+        every { wrapper.getSessions(any(), any()) } answers {
             val s = firstArg<Long>()
             val e = secondArg<Long>()
             if (day25Start in s until e) {
@@ -201,7 +197,7 @@ class UsageSyncAndColorOsHardeningTest {
 
         val crossMidnight = ComponentForegroundStat(d2Start - 10L * 60_000L, d2Start + 20L * 60_000L, "com.midnight")
         val wrapper = mockk<EventLogWrapper>()
-        every { wrapper.getForegroundStatsByTimestamps(any(), any()) } answers {
+        every { wrapper.getSessions(any(), any()) } answers {
             val s = firstArg<Long>()
             val e = secondArg<Long>()
             if (crossMidnight.beginTime < e && crossMidnight.endTime > s) listOf(crossMidnight) else emptyList()
@@ -222,7 +218,7 @@ class UsageSyncAndColorOsHardeningTest {
         prefs().edit().putLong(UsageSyncWorker.PREF_LAST_WRITE, prev).commit()
 
         val failingWrapper = mockk<EventLogWrapper>()
-        every { failingWrapper.getForegroundStatsByTimestamps(any(), any()) } throws RuntimeException("binder died")
+        every { failingWrapper.getSessions(any(), any()) } throws RuntimeException("binder died")
 
         val result = UsageSyncWorker.sync(context, failingWrapper, nowMs = prev + 120_000L)
 

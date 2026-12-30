@@ -80,7 +80,7 @@ class HistoryDatabaseMigrationTest {
     }
 
     @Test
-    fun migrate9To10_dropsBrowserTablesAndKeepsUsageHistory() {
+    fun migrate9To10_dropsEmptyBrowserTablesAndKeepsUsageHistory() {
         helper.createDatabase(databaseName, 9).apply {
             execSQL("INSERT INTO apps(id, applicationId) VALUES (1, 'com.android.chrome')")
             execSQL("INSERT INTO usageIntervals(beginTime, endTime, appId) VALUES (1000, 2000, 1)")

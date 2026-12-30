@@ -1,6 +1,7 @@
 package godau.fynn.usagedirectplus.persistence
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -63,6 +64,9 @@ abstract class UsageStatsDao : BaseAppDao() {
 
     @Query("SELECT usageStats.day AS day, usageStats.timeUsed AS timeUsed, apps.applicationId AS applicationId, usageStats.hidden AS hidden FROM usageStats INNER JOIN apps ON apps.id = usageStats.appId WHERE usageStats.day = :day")
     abstract fun getUsageStatsForDay(day: Long): Array<SimpleUsageStat>
+
+    @Query("SELECT usageStats.day AS day, usageStats.timeUsed AS timeUsed, apps.applicationId AS applicationId, usageStats.hidden AS hidden FROM usageStats INNER JOIN apps ON apps.id = usageStats.appId")
+    abstract fun getAllUsageStats(): List<SimpleUsageStat>
 
     @Query("SELECT count(*) FROM usageStats WHERE hidden = 1")
     abstract fun getHiddenAmount(): Int
@@ -141,29 +145,27 @@ abstract class UsageIntervalDao : BaseAppDao() {
     @Query("SELECT usageIntervals.beginTime AS beginTime, usageIntervals.endTime AS endTime, apps.applicationId AS applicationId FROM usageIntervals INNER JOIN apps ON apps.id = usageIntervals.appId WHERE usageIntervals.beginTime < :rangeEnd AND usageIntervals.endTime > :rangeStart")
     protected abstract fun getOverlappingInRange(rangeStart: Long, rangeEnd: Long): List<UsageInterval>
 
+    @Delete
+    protected abstract fun deleteStored(intervals: List<StoredUsageInterval>)
+
+    /** Stores [intervals]. One that overlaps a stored interval of the same app extends it instead of adding a second. */
     @Transaction
     open fun insertNonOverlapping(intervals: List<UsageInterval>) {
         val valid = intervals.filter { it.endTime > it.beginTime }
         if (valid.isEmpty()) return
-        val minBegin = valid.minOf { it.beginTime }
-        val maxEnd = valid.maxOf { it.endTime }
-
-        val existingByApp = HashMap<String, MutableList<UsageInterval>>()
-        for (e in getOverlappingInRange(minBegin, maxEnd)) {
-            existingByApp.getOrPut(e.applicationId) { mutableListOf() }.add(e)
+        val existing = getOverlappingInRange(valid.minOf { it.beginTime }, valid.maxOf { it.endTime }).groupBy { it.applicationId }
+        val outdated = ArrayList<UsageInterval>()
+        val added = ArrayList<UsageInterval>()
+        for ((app, new) in valid.groupBy { it.applicationId }) {
+            val stored = existing[app].orEmpty().toSet()
+            val joined = joinOverlapping(stored + new).toSet()
+            outdated += stored - joined
+            added += joined - stored
         }
-        val toInsert = ArrayList<UsageInterval>()
-        for (c in valid) {
-            val appList = existingByApp.getOrPut(c.applicationId) { mutableListOf() }
-            if (appList.none { c.beginTime < it.endTime && c.endTime > it.beginTime }) {
-                appList.add(c)
-                toInsert.add(c)
-            }
-        }
-        if (toInsert.isNotEmpty()) {
-            val appIds = resolveAppIds(toInsert.map(UsageInterval::applicationId))
-            insertStored(toInsert.mapNotNull { iv -> appIds[iv.applicationId]?.let { StoredUsageInterval(iv.beginTime, iv.endTime, it) } })
-        }
+        val appIds = resolveAppIds(added.map(UsageInterval::applicationId))
+        fun toStored(iv: UsageInterval) = appIds[iv.applicationId]?.let { StoredUsageInterval(iv.beginTime, iv.endTime, it) }
+        deleteStored(outdated.mapNotNull(::toStored))
+        insertStored(added.mapNotNull(::toStored))
     }
 }
 
@@ -186,6 +188,9 @@ abstract class AppColorDao : BaseAppDao() {
 
     @Query("SELECT apps.applicationId AS applicationId, usageStats.timeUsed AS timeUsed, colors.color AS color, usageStats.day AS day, usageStats.hidden AS hidden FROM usageStats INNER JOIN apps ON apps.id = usageStats.appId LEFT JOIN colors ON usageStats.appId = colors.appId WHERE usageStats.hidden = 0 ORDER BY usageStats.day, colors.priority DESC")
     abstract fun getColoredUsageStats(): Array<ColoredSimpleUsageStat>
+
+    @Query("SELECT apps.applicationId AS applicationId, colors.color AS color, colors.priority AS priority FROM colors INNER JOIN apps ON apps.id = colors.appId")
+    abstract fun getAppColors(): List<AppColor>
 
     @Query("SELECT apps.applicationId AS applicationId, colors.color AS color FROM colors INNER JOIN apps ON apps.id = colors.appId")
     protected abstract fun getAppColorRows(): List<AppColorRow>

@@ -43,7 +43,7 @@ class UsageIntervalDaoTest {
     }
 
     @Test
-    fun insertNonOverlappingSkipsOverlappingForSameApp() {
+    fun insertNonOverlappingExtendsStoredIntervalOfSameApp() {
         dao.insertNonOverlapping(listOf(
             UsageInterval(1000L, 3000L, "com.a")
         ))
@@ -54,8 +54,7 @@ class UsageIntervalDaoTest {
         ))
 
         val result = dao.getByTimeRange(0L, 5000L)
-        assertThat(result).hasSize(1)
-        assertThat(result[0].beginTime).isEqualTo(1000L)
+        assertThat(result).containsExactly(UsageInterval(1000L, 4000L, "com.a"))
     }
 
     @Test

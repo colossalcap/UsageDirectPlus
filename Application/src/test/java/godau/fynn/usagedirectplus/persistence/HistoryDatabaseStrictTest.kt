@@ -141,7 +141,7 @@ class HistoryDatabaseStrictTest {
     }
 
     @Test
-    fun migration9To10_dropsBrowserTablesAndPreservesAllScreenEventsAndIntervals() {
+    fun migration9To10_keepsRecordedBrowserHistoryAndAllScreenEventsAndIntervals() {
         val dbName = "mig-v9-to-v10"
         createRawDatabase(dbName, 9) { db ->
             db.execSQL("CREATE TABLE `apps` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `applicationId` TEXT NOT NULL)")
@@ -172,8 +172,7 @@ class HistoryDatabaseStrictTest {
             migrated.openHelper.writableDatabase.query("SELECT name FROM sqlite_master WHERE type='table'").use { c ->
                 while (c.moveToNext()) tables += c.getString(0)
             }
-            assertThat(tables).doesNotContain("browserTabSessions")
-            assertThat(tables).doesNotContain("hostnames")
+            assertThat(tables).containsAtLeast("browserTabSessions", "hostnames")
             assertThat(migrated.getUsageIntervalDao().getCount()).isEqualTo(1)
             assertThat(migrated.getScreenEventDao().getCount()).isEqualTo(1)
             assertThat(migrated.getUsageStatsDao().getTotalTimeUsed(20820L)).isEqualTo(10_000L)
@@ -250,7 +249,7 @@ class HistoryDatabaseStrictTest {
     // --- 3. Strict DAO Edge Cases (Intra-batch overlap, touching, midnight clamping, DST, monotonic LastUsed) ---
 
     @Test
-    fun usageIntervalDao_rejectsIntraBatchOverlapsZeroNegativeAndAllowsTouchingAndDifferentApps() {
+    fun usageIntervalDao_joinsOverlapsRejectsZeroNegativeAndAllowsTouchingAndDifferentApps() {
         val db = inMemoryDb()
         try {
             val dao = db.getUsageIntervalDao()
@@ -259,15 +258,15 @@ class HistoryDatabaseStrictTest {
                     UsageInterval(1_000L, 1_000L, "com.a"), // zero -> rejected
                     UsageInterval(5_000L, 2_000L, "com.a"), // negative -> rejected
                     UsageInterval(1_000L, 4_000L, "com.a"), // kept
-                    UsageInterval(3_000L, 6_000L, "com.a"), // intra-batch overlap with [1000,4000] -> rejected!
-                    UsageInterval(4_000L, 7_000L, "com.a"), // touching [1000,4000] -> accepted!
+                    UsageInterval(3_000L, 6_000L, "com.a"), // overlaps [1000,4000] -> joined
+                    UsageInterval(6_000L, 7_000L, "com.a"), // only touches [1000,6000] -> stays separate
                     UsageInterval(2_000L, 5_000L, "com.b")  // different app overlapping com.a -> accepted!
                 )
             )
 
             assertThat(dao.getByApp("com.a")).containsExactly(
-                UsageInterval(1_000L, 4_000L, "com.a"),
-                UsageInterval(4_000L, 7_000L, "com.a")
+                UsageInterval(1_000L, 6_000L, "com.a"),
+                UsageInterval(6_000L, 7_000L, "com.a")
             ).inOrder()
             assertThat(dao.getByApp("com.b")).containsExactly(UsageInterval(2_000L, 5_000L, "com.b"))
             assertThat(dao.getLatestEndTime()).isEqualTo(7_000L)
