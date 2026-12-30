@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.annotation.MainThread
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.DividerItemDecoration
@@ -38,27 +39,39 @@ class UsageListView(context: Context) : RecyclerView(context) {
 
 class UsagePagerAdapter(private val activity: AppCompatActivity) : PagerAdapter() {
 
-    private var statsByDay: Map<Long, List<SimpleUsageStat>> = emptyMap()
-    private var days: LongArray = LongArray(0)
-    private var lastUsedMap: Map<String, Long> = emptyMap()
-    private var colorMap: Map<String, Int> = emptyMap()
+    /** Everything the pages show. Loaded in the background and swapped in at once on the main thread. */
+    class Data(
+        val days: LongArray = LongArray(0),
+        val statsByDay: Map<Long, List<SimpleUsageStat>> = emptyMap(),
+        val lastUsedMap: Map<String, Long> = emptyMap(),
+        val colorMap: Map<String, Int> = emptyMap()
+    )
+
+    private var data = Data()
     private val viewPool = ArrayDeque<UsageListView>()
     private var fakeInstantiateFirstPages = true
 
-    fun loadFromDatabase() {
+    fun loadFromDatabase(): Data {
         val db = HistoryDatabase.get(activity)
         val usageStatsDao = db.getUsageStatsDao()
-        val allStats = usageStatsDao.getUsageStats()
-        days = usageStatsDao.getDaysStored()
-        statsByDay = allStats.filter { it.timeUsed > 0L }.groupBy { it.day }
-        lastUsedMap = db.getLastUsedDao().getLastUsedStats().associate { it.applicationId to it.lastUsed }
-        colorMap = db.getAppColorDao().getAppColorMap()
+        return Data(
+            days = usageStatsDao.getDaysStored(),
+            statsByDay = usageStatsDao.getUsageStats().filter { it.timeUsed > 0L }.groupBy { it.day },
+            lastUsedMap = db.getLastUsedDao().getLastUsedStats().associate { it.applicationId to it.lastUsed },
+            colorMap = db.getAppColorDao().getAppColorMap()
+        )
     }
 
-    override fun getCount(): Int = days.size
+    @MainThread
+    fun show(data: Data) {
+        this.data = data
+        notifyDataSetChanged()
+    }
+
+    override fun getCount(): Int = data.days.size
 
     override fun getPageTitle(position: Int): CharSequence {
-        val offset = (LocalDate.now().toEpochDay() - days[position]).toInt()
+        val offset = (LocalDate.now().toEpochDay() - data.days[position]).toInt()
         return TextFormat.formatDay(offset, activity.resources).replace(' ', '\n')
     }
 
@@ -73,10 +86,10 @@ class UsagePagerAdapter(private val activity: AppCompatActivity) : PagerAdapter(
 
         container.addView(listView)
 
-        val day = days[position]
-        val dayStats = statsByDay[day].orEmpty()
-        listView.usageListAdapter.setLastUsedMap(lastUsedMap)
-        listView.usageListAdapter.setColorMap(colorMap)
+        val day = data.days[position]
+        val dayStats = data.statsByDay[day].orEmpty()
+        listView.usageListAdapter.setLastUsedMap(data.lastUsedMap)
+        listView.usageListAdapter.setColorMap(data.colorMap)
         listView.usageListAdapter.setUsageStatsList(dayStats)
         listView.usageListAdapter.setOnItemClickListener { stat ->
             activity.startActivity(

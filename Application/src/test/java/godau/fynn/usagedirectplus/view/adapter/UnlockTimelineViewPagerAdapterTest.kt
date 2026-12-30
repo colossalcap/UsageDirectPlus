@@ -144,4 +144,13 @@ class UnlockTimelineViewPagerAdapterTest {
         assertThat(segments[0].startMinuteOfDay).isEqualTo(720.5f)
         assertThat(segments[0].endMinuteOfDay).isEqualTo(721f)
     }
+
+    @Test
+    fun `phone that is unlocked right now is drawn up to the current time`() {
+        val events = listOf(ScreenEvent(millisForTime(9, 0), ScreenEvent.KEYGUARD_HIDDEN))
+
+        val segments = toUnlockSegments(events, accent, zone, endMinute = 10 * 60f)
+
+        assertThat(segments.single().endMinuteOfDay).isEqualTo(10 * 60f)
+    }
 }

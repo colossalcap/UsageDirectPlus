@@ -11,7 +11,9 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import godau.fynn.usagedirectplus.BuildConfig
 import godau.fynn.usagedirectplus.R
@@ -73,41 +75,39 @@ class SourceAppUsageStatisticsActivity : AppCompatActivity() {
         }
 
         UsageSyncWorker.schedule(this)
-        binding.progress.visibility = View.VISIBLE
 
-        lifecycleScope.launch(Dispatchers.IO) {
-            UsageSyncWorker.sync(this@SourceAppUsageStatisticsActivity)
-            pagerAdapter.loadFromDatabase()
-            withContext(Dispatchers.Main) {
-                binding.viewpager.adapter = pagerAdapter
-                binding.viewpager.offscreenPageLimit = 3
-                if (pagerAdapter.count > 0) binding.viewpager.currentItem = pagerAdapter.count - 1
-                binding.viewpagertab.setViewPager(binding.viewpager)
-                binding.progress.visibility = View.GONE
-                invalidateOptionsMenu()
-            }
-            while (isActive) {
-                delay(RELOAD_INTERVAL_MS)
-                withContext(Dispatchers.Main) { reload() }
+        // Refresh whenever the screen comes back into view, then every few minutes while it stays there
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    refresh()
+                    delay(RELOAD_INTERVAL_MS)
+                }
             }
         }
     }
 
     private fun reload() {
+        lifecycleScope.launch { refresh() }
+    }
+
+    private suspend fun refresh() {
         binding.progress.visibility = View.VISIBLE
-        lifecycleScope.launch(Dispatchers.IO) {
+        val data = withContext(Dispatchers.IO) {
             UsageSyncWorker.sync(this@SourceAppUsageStatisticsActivity)
             pagerAdapter.loadFromDatabase()
-            withContext(Dispatchers.Main) {
-                pagerAdapter.notifyDataSetChanged()
-                if (pagerAdapter.count > 0 && binding.viewpager.currentItem >= pagerAdapter.count) {
-                    binding.viewpager.currentItem = pagerAdapter.count - 1
-                }
-                binding.viewpagertab.setViewPager(binding.viewpager)
-                binding.progress.visibility = View.GONE
-                invalidateOptionsMenu()
-            }
         }
+        val pager = binding.viewpager
+        val wasOnLatestDay = pager.adapter == null || pager.currentItem >= pagerAdapter.count - 1
+        pagerAdapter.show(data)
+        if (pager.adapter == null) {
+            pager.adapter = pagerAdapter
+            pager.offscreenPageLimit = 3
+        }
+        if (wasOnLatestDay && pagerAdapter.count > 0) pager.currentItem = pagerAdapter.count - 1
+        binding.viewpagertab.setViewPager(pager)
+        binding.progress.visibility = View.GONE
+        invalidateOptionsMenu()
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {

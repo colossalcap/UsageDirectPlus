@@ -145,14 +145,16 @@ class UnlockTimelinePagerAdapter(
         val date = LocalDate.now(zone).minusDays(dayOffset.toLong())
         val dayStart = date.atStartOfDay(zone).toInstant().toEpochMilli()
         val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
-        return toUnlockSegments(screenEventDao.getKeyguardEvents(dayStart, dayEnd), accentColor, zone)
+        val endMinute = if (dayOffset == 0) LocalTime.now(zone).toSecondOfDay() / 60f else 1440f
+        return toUnlockSegments(screenEventDao.getKeyguardEvents(dayStart, dayEnd), accentColor, zone, endMinute)
     }
 
     companion object {
         internal fun toUnlockSegments(
             events: List<ScreenEvent>,
             accentColor: Int,
-            zone: ZoneId = ZoneId.systemDefault()
+            zone: ZoneId = ZoneId.systemDefault(),
+            endMinute: Float = 1440f
         ): List<TimelineView.TimelineSegment> {
             if (events.isEmpty()) return emptyList()
             val segments = ArrayList<TimelineView.TimelineSegment>()
@@ -174,7 +176,7 @@ class UnlockTimelinePagerAdapter(
                     }
                 }
             }
-            if (unlockStart != null) segments.add(TimelineView.TimelineSegment(unlockStart, 1440f, accentColor))
+            if (unlockStart != null) segments.add(TimelineView.TimelineSegment(unlockStart, maxOf(unlockStart, endMinute), accentColor))
             return segments
         }
     }
