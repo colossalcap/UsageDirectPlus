@@ -1,0 +1,3 @@
+- Restore your history from a backup
+- Sessions that are open during a sync or at midnight are now counted in full
+- Backups are checked after they are written, and you are warned if one fails

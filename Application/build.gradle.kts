@@ -26,6 +26,8 @@ android {
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")
         }
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -104,6 +106,7 @@ android {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    maxParallelForks = 2
     jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")
 }
 

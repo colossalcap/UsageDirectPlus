@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.10.0] - 2026-12-30
+
+### Added
+
+- restore history from an exported backup
+- status card for syncs, backups, permissions and battery settings
+- read each backup after writing it, and warn when one fails
+- run the tests on Android 8 and Android 16 emulators
+
+### Fixed
+
+- count a session in full when the app is open during a sync or at midnight, and repair the last ten days on first start
+- count sessions that follow a crashed screen of the same app
+- ask for permission to show backup alerts, which Android 13 and later otherwise hide
+- refresh when returning to the app, and stop refreshing while it is in the background
+- avoid a possible crash when a new day appears while the list is loading
+- end today's unlock timeline at the current time
+- keep a screen event and an unlock that happen in the same millisecond
+
+### Changed
+
+- sync every three hours with WorkManager
+- merge the "database" and "system" versions into a single app, in English only
+- publish releases from version tags, signed with one key
+
 ## [0.9.3] - 2026-10-15
 
 ### Fixed
